@@ -22,7 +22,12 @@ export const getProductPromise = async (params, options = {}) => {
     uri.push(getApiExpand('PRODUCT_DETAIL', true));
   }
 
-  const revalidate = options?.revalidate;
+  // Special price hash: response differs per hash and is private, never cache it
+  if (params?.hash) {
+    uri.push(`hash=${encodeURIComponent(params.hash)}`);
+  }
+
+  const revalidate = params?.hash ? null : options?.revalidate;
 
   const reqOptions = {
     headers: reqGetHeadersBasic(req),
