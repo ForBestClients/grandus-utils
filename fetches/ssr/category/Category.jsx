@@ -1,6 +1,7 @@
 import { reqApiHost, reqGetHeaders } from 'grandus-lib/utils';
 
 import { arrayToPath } from 'grandus-lib/utils/filter';
+import { parseGrandusApiResponse } from 'grandus-utils/fetches/ssr/apiResponse';
 
 import { cache as cacheReact } from 'react';
 
@@ -64,12 +65,22 @@ const getCategory = cacheReact(async params => {
     !isEmpty(params?.parameters) ? '/' : ''
   }${arrayToPath(params?.parameters)}`; //@todo paginacia
 
+  let decodedExternalUrl = externalUrl;
+  try {
+    decodedExternalUrl = decodeURIComponent(externalUrl);
+  } catch (e) {
+    // malformed escape sequence - keep the raw value
+  }
+
   const body = JSON.stringify({
-    externalUrl: decodeURIComponent(externalUrl),
+    externalUrl: decodedExternalUrl,
   });
 
   const urlHash = crypto.createHash('md5').update(body).digest('hex');
 
+  // API failures throw (see parseGrandusApiResponse): a temporarily failing
+  // API must not produce a cached 404 / empty category page. Only a valid
+  // response with `data: null` means the category does not exist.
   let [categoryData, categoryVirtualData] = await Promise.all([
     fetch(
       `${reqApiHost(req)}/api/v2/categories/${
@@ -79,12 +90,9 @@ const getCategory = cacheReact(async params => {
         headers: reqGetHeaders(req),
         next: { revalidate: Number(process.env.NEXT_PUBLIC_REVALIDATE) },
       },
-    )
-      .then(result => result.json())
-      .catch(() => {
-        console.error(params);
-        return {};
-      }),
+    ).then(result =>
+      parseGrandusApiResponse(result, `category ${params?.category}`),
+    ),
     fetch(
       `${reqApiHost(
         req,
@@ -95,12 +103,9 @@ const getCategory = cacheReact(async params => {
         method: 'POST',
         body: body,
       },
-    )
-      .then(result => result.json())
-      .catch(() => {
-        console.error(params);
-        return {};
-      }),
+    ).then(result =>
+      parseGrandusApiResponse(result, `category by-external-url ${category}`),
+    ),
   ]);
 
   if (!isEmpty(categoryData?.data) && !isEmpty(categoryVirtualData?.data) && isEmpty(params?.parameters)) {
