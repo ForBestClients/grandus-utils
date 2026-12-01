@@ -1,7 +1,13 @@
 import crypto from 'crypto';
 
 import { reqApiHost, reqGetHeaders, reqExtractUri } from 'grandus-lib/utils';
-import { getApiBodyFromParams, arrayToParams } from 'grandus-lib/utils/filter';
+import {
+  getApiBodyFromParams,
+  arrayToParams,
+  isFilterPathShapeValid,
+  isFilterPathValid,
+} from 'grandus-lib/utils/filter';
+import { parseGrandusApiResponse } from 'grandus-utils/fetches/ssr/apiResponse';
 
 import cache, {
   getCachedDataProps,
@@ -65,12 +71,11 @@ const getPromise = async (params, fields = null) => {
     },
   };
 
-  return fetch(createUrl(fetchData, fields), fetchData?.body)
-    .then(result => result.json())
-    .catch(() => {
-      console.error('error Filter.jsx', params);
-      return {};
-    });
+  // API failure throws (and is therefore not saved to cache) instead of
+  // returning {} - an empty filter must not end up in the ISR cache.
+  return fetch(createUrl(fetchData, fields), fetchData?.body).then(result =>
+    parseGrandusApiResponse(result, `filters ${category ?? marketingCampaign}`),
+  );
 };
 
 export const getFilterCategoryDataPromise = async (params, fields = null) => {
@@ -106,6 +111,43 @@ export const getFilterData = async params => {
   );
 
   return data;
+};
+
+/**
+ * Validates filter path segments (/kategoria/<category>/<param>/<value>/...
+ * or /akcie/<campaign>/<param>/<value>/...) against the unfiltered filter
+ * data of the category / campaign.
+ *
+ * Returns false for unknown parameter, unknown value, odd number of segments,
+ * empty segment or duplicate parameter. Throws when the filter API fails.
+ *
+ * @param {{category?: string, marketingCampaign?: string, parameters?: string[]}} params
+ * @returns {Promise<boolean>}
+ */
+export const validateFilterPath = async ({
+  category = null,
+  marketingCampaign = null,
+  parameters = [],
+} = {}) => {
+  if (isEmpty(parameters)) {
+    return true;
+  }
+
+  if (!isFilterPathShapeValid(parameters)) {
+    return false;
+  }
+
+  const baseParams = {};
+  if (category) {
+    baseParams.category = category;
+  }
+  if (marketingCampaign) {
+    baseParams.marketingCampaign = marketingCampaign;
+  }
+
+  const filter = await getFilterData({ props: { params: baseParams } });
+
+  return isFilterPathValid(parameters, filter?.data);
 };
 
 const getFilter = async params => {

@@ -1,6 +1,7 @@
 import { reqApiHost, reqGetHeadersBasic } from 'grandus-lib/utils/edge';
 import { getApiExpand, getApiFields } from 'grandus-utils';
 import { getProcessedCardFields } from 'utils';
+import { parseGrandusApiResponse } from 'grandus-utils/fetches/ssr/apiResponse';
 
 export const getProductPromise = async (params, options = {}) => {
   const req = {};
@@ -38,10 +39,15 @@ export const getProductPromise = async (params, options = {}) => {
     };
   }
 
+  // Non-existing product -> { data: null }; API failure (network, timeout,
+  // 5xx, invalid JSON) -> throws, so ISR keeps the previous cached version
+  // instead of caching an empty page / 404.
   return fetch(
     `${reqApiHost(req)}/api/v2/products/${params?.urlTitle}?${uri.join('&')}`,
     reqOptions,
-  ).then(result => result.json());
+  ).then(result =>
+    parseGrandusApiResponse(result, `product ${params?.urlTitle}`),
+  );
 };
 
 export const getProductData = async (params, options = {}) => {
